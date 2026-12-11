@@ -50,4 +50,4 @@ nsis:
 # 实际使用的地址由主进程运行时按 latest.json 里的 feed 字段设置，这里不影响。
 publish:
   provider: generic
-  url: https://gitee.com/yuyiaigc/fei-yi-collector/releases/download/latest
+  url: https://github.com/YUYI-OvO/-/releases/download/latest
