@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "羽弈 · 网页图片收集",
+  "version": "1.0.4",
+  "description": "把网页上的图片拖到下方面板，直接存进羽弈的画布（.YUYI）。",
+  "permissions": ["storage"],
+  "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": { "default_title": "羽弈 · 网页图片收集（拖图到页面底部的面板）" },
+  "options_page": "options.html",
+  "icons": {
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,1 @@
+{"compilerOptions":{"esModuleInterop":true,"forceConsistentCasingInFileNames":true,"lib":["ES2022","DOM"],"module":"CommonJS","moduleResolution":"node","outDir":"dist-electron","rootDir":"electron","skipLibCheck":true,"strict":true,"target":"ES2022"},"include":["electron"]}

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>羽弈 · 网页图片收集 · 设置</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        padding: 28px;
+        background: #17181b;
+        color: #e8e8ec;
+        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+        font-size: 13px;
+      }
+      .card {
+        max-width: 560px;
+        margin: 0 auto;
+        background: #1d1e22;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 20px 22px 18px;
+      }
+      h1 { font-size: 15px; margin: 0 0 4px; }
+      .sub { color: #8b8b95; font-size: 12px; margin-bottom: 18px; line-height: 1.7; }
+      label { display: block; font-size: 12px; color: #b9b9c2; margin: 12px 0 6px; }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #101114;
+        color: #e8e8ec;
+        font-size: 13px;
+        outline: none;
+      }
+      input:focus { border-color: #38bdf8; }
+      .row { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
+      button {
+        height: 32px;
+        padding: 0 16px;
+        border: none;
+        border-radius: 8px;
+        background: #0284c7;
+        color: #fff;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover { background: #0ea5e9; }
+      button.ghost { background: #2a2b30; color: #d4d4da; }
+      button.ghost:hover { background: #35363c; }
+      .msg { margin-top: 14px; font-size: 12px; min-height: 18px; }
+      .msg.ok { color: #4ade80; }
+      .msg.err { color: #f87171; }
+      ol { color: #8b8b95; font-size: 12px; line-height: 1.9; padding-left: 18px; margin: 14px 0 0; }
+      code { background: #101114; padding: 1px 5px; border-radius: 4px; color: #7dd3fc; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>羽弈 · 网页图片收集</h1>
+      <div class="sub">
+        把这两项填成和羽弈里显示的一致。羽弈菜单：<b>帮助 → 浏览器扩展配对…</b>，点「复制配对码」。
+      </div>
+
+      <label>服务地址</label>
+      <input id="server" placeholder="http://127.0.0.1:43110" />
+
+      <label>配对码</label>
+      <input id="token" placeholder="例如 3F9A2C71" />
+
+      <div class="row">
+        <button id="save">保存并测试</button>
+        <button id="clear" class="ghost">清空</button>
+      </div>
+      <div class="msg" id="msg"></div>
+
+      <ol>
+        <li>羽弈必须开着，扩展才能把图片存进画布。</li>
+        <li>拖图到网页底部的方框，停留一下就能选画布。</li>
+        <li>「新建画布」会建到 <code>文档\羽弈画布</code>。</li>
+      </ol>
+    </div>
+    <script src="options.js"></script>
+  </body>
+</html>

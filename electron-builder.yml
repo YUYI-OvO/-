@@ -1,0 +1,53 @@
+appId: com.pureref.clone
+productName: 羽弈
+copyright: Copyright © 2026
+directories:
+  output: release
+# 网络受限时直接用本地已安装的 Electron，避免联网下载运行时
+electronDist: node_modules/electron/dist
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+extraResources:
+  - from: build/yuyi.ico
+    to: yuyi.ico
+# 浏览器扩展跟着程序走，用户直接「加载已解压的扩展程序」选它就行
+extraFiles:
+  - from: 羽弈浏览器扩展
+    to: 羽弈浏览器扩展
+win:
+  target:
+    - target: dir
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: build/yuyi.ico
+portable:
+  artifactName: YuYi-${version}-Portable.${ext}
+linux:
+  target:
+    - target: dir
+      arch: [x64]
+  category: Graphics
+mac:
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  category: public.app-category.graphics-design
+nsis:
+  # 关掉一键安装：给朋友走正常安装向导（可选安装目录、自动建快捷方式）
+  oneClick: false
+  # 当前用户安装，不需要管理员权限
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 羽弈
+  artifactName: YuYi-${version}-Setup.${ext}
+  uninstallDisplayName: 羽弈
+# 只是为了让 electron-builder 生成 latest.yml（自动更新的元数据）。
+# 实际使用的地址由主进程运行时按 latest.json 里的 feed 字段设置，这里不影响。
+publish:
+  provider: generic
+  url: https://gitee.com/yuyiaigc/fei-yi-collector/releases/download/latest
