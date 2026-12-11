@@ -59,16 +59,16 @@ function boardPathFromArgv(argv: string[]): string | null {
 let pendingBoardPath: string | null = boardPathFromArgv(process.argv);
 
 // ---------- 检查更新 ----------
-// 更新信息放在 Gitee 仓库里的 latest.json（见发布说明），内容形如：
+// 优先读取 GitHub 上的更新信息。迁移期间，GitHub 文件尚未公开时继续使用 Gitee。
 // { "version": "1.0.1", "notes": "本次更新内容", "url": "安装包下载地址" }
-// 留空则不检查（发布前把这里换成你的 Gitee raw 地址）。
-const UPDATE_FEED_URL = 'https://gitee.com/yuyiaigc/fei-yi-collector/raw/master/latest.json';
+const UPDATE_FEED_URL = 'https://raw.githubusercontent.com/YUYI-OvO/-/main/latest.json';
+const FALLBACK_UPDATE_FEED_URL = 'https://gitee.com/yuyiaigc/fei-yi-collector/raw/master/latest.json';
 
 interface UpdateInfo {
   version: string;
   notes?: string;
   url: string;
-  // 该版本 latest.yml 所在的 Gitee 发行版下载目录；有这个字段就走后台自动更新
+  // 该版本 latest.yml 所在的发行版下载目录；有这个字段就走后台自动更新
   feed?: string;
 }
 
@@ -266,7 +266,7 @@ async function checkUpdate(manual: boolean): Promise<void> {
         type: 'info',
         title: '检查更新',
         message: '还没有配置更新地址',
-        detail: '发布前需要在程序里填上 Gitee 上的 latest.json 地址，填好之后这里就能自动检查了。',
+        detail: '发布前需要配置 latest.json 更新地址。',
         buttons: ['知道了'],
       });
     }
@@ -275,7 +275,7 @@ async function checkUpdate(manual: boolean): Promise<void> {
 
   updateChecking = true;
   try {
-    const info = (await fetchJson(UPDATE_FEED_URL)) as UpdateInfo;
+    const info = (await fetchJson(UPDATE_FEED_URL).catch(() => fetchJson(FALLBACK_UPDATE_FEED_URL))) as UpdateInfo;
     const cur = app.getVersion();
     if (!info || typeof info.version !== 'string' || !versionNewer(info.version, cur)) {
       if (manual && win) {
