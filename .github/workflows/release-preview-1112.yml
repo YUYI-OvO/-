@@ -1,0 +1,43 @@
+name: Build 羽弈 1.1.12 preview
+
+on:
+  push:
+    paths:
+      - .github/workflows/release-preview-1112.yml
+
+jobs:
+  release:
+    if: github.repository == 'YUYI-OvO/-'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build application
+        run: npm run build
+      - name: Check archive, collector, and matting behavior
+        run: node --test tests/archive.test.mjs tests/collector.test.mjs tests/link-images.test.mjs tests/matting.test.mjs
+      - name: Package Windows installer and portable app
+        run: npx electron-builder --win nsis portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Publish preview release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1.1.12 `
+            "release/YuYi-1.1.12-Setup.exe" `
+            "release/YuYi-1.1.12-Setup.exe.blockmap" `
+            "release/YuYi-1.1.12-Portable.exe" `
+            "release/latest.yml" `
+            --target "$env:GITHUB_SHA" `
+            --title "羽弈 1.1.12 预览版" `
+            --notes "深色界面与首页存档卡片优化，保留蓝色火焰 Logo；包含最近存档删除、浏览器收集与在线抠图改进。此版本供手动下载安装测试，现有自动更新公告暂不切换。" `
+            --prerelease
