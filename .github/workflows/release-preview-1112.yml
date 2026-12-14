@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - .github/workflows/release-preview-1112.yml
+      - package-lock.json
 
 jobs:
   release:
