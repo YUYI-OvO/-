@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ArchiveDeleteResult } from './archive';
 
 // 主进程推送的更新状态（下载进度等），渲染进程用它显示进度条。
 export interface UpdateState {
@@ -19,6 +20,7 @@ export interface PureRefAPI {
     { path: string; name: string; imageCount: number; mtime: number; thumb: string | null }[]
   >;
   recentClear: () => Promise<boolean>;
+  recentDelete: (filePath: string) => Promise<ArchiveDeleteResult>;
   saveBoardAs: (content: string, defaultName?: string) => Promise<string | null>;
   saveBoard: (filePath: string, content: string) => Promise<boolean>;
   readImageFile: (filePath: string) => Promise<{ name: string; dataUrl: string }>;
@@ -36,7 +38,9 @@ export interface PureRefAPI {
   getVersion: () => Promise<string>;
   removeBackground: (
     dataUrl: string,
+    requestId: string,
   ) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>;
+  cancelMatting: (id: string) => Promise<void>;
   onMattingState: (cb: (msg: string) => void) => () => void;
   setAlwaysOnTop: (on: boolean) => Promise<boolean>;
   setOpacity: (value: number) => Promise<boolean>;
@@ -48,8 +52,8 @@ export interface PureRefAPI {
   isMaximized: () => Promise<boolean>;
   startupBoard: () => Promise<string | null>;
   onOpenBoardFile: (cb: (filePath: string) => void) => () => void;
-  onLinkImage: (cb: (msg: { id: string; boardPath: string; dataUrl: string; name: string }) => void) => () => void;
-  replyLinkImage: (id: string, handled: boolean) => void;
+  onLinkImage: (cb: (msg: { id: string; boardPath: string; dataUrl: string; name: string; nodeId: string; replace: boolean }) => void) => () => void;
+  replyLinkImage: (id: string, handled: boolean, error?: string) => void;
   linkInfo: () => Promise<{ port: number; token: string; boardsDir: string }>;
   openLinkFolder: () => Promise<boolean>;
   copyText: (text: string) => Promise<boolean>;
@@ -65,6 +69,7 @@ const api: PureRefAPI = {
   readBoardFile: (filePath: string) => ipcRenderer.invoke('recent:open', filePath),
   recentList: () => ipcRenderer.invoke('recent:list'),
   recentClear: () => ipcRenderer.invoke('recent:clear'),
+  recentDelete: (filePath: string) => ipcRenderer.invoke('recent:delete', filePath),
   saveBoardAs: (content: string, defaultName?: string) =>
     ipcRenderer.invoke('dialog:save-board-as', content, defaultName),
   saveBoard: (filePath: string, content: string) =>
@@ -85,7 +90,8 @@ const api: PureRefAPI = {
   clearAutosave: () => ipcRenderer.invoke('autosave:clear'),
   checkUpdate: (manual: boolean) => ipcRenderer.invoke('app:check-update', manual),
   getVersion: () => ipcRenderer.invoke('app:version'),
-  removeBackground: (dataUrl: string) => ipcRenderer.invoke('app:remove-bg', dataUrl),
+  removeBackground: (dataUrl: string, id: string) => ipcRenderer.invoke('app:remove-bg', dataUrl, id),
+  cancelMatting: (id: string) => ipcRenderer.invoke('app:cancel-bg', id),
   setAlwaysOnTop: (on: boolean) => ipcRenderer.invoke('window:set-always-on-top', on),
   setOpacity: (value: number) => ipcRenderer.invoke('window:set-opacity', value),
   setDirty: (dirty: boolean) => ipcRenderer.invoke('app:set-dirty', dirty),
@@ -103,13 +109,13 @@ const api: PureRefAPI = {
   onLinkImage: (cb) => {
     const listener = (
       _e: unknown,
-      msg: { id: string; boardPath: string; dataUrl: string; name: string },
+      msg: { id: string; boardPath: string; dataUrl: string; name: string; nodeId: string; replace: boolean },
     ) => cb(msg);
     ipcRenderer.on('link:image', listener);
     return () => ipcRenderer.removeListener('link:image', listener);
   },
-  replyLinkImage: (id: string, handled: boolean) =>
-    ipcRenderer.send('link:image-reply', id, handled),
+  replyLinkImage: (id: string, handled: boolean, error?: string) =>
+    ipcRenderer.send('link:image-reply', id, handled, error),
   linkInfo: () => ipcRenderer.invoke('link:info'),
   openLinkFolder: () => ipcRenderer.invoke('link:open-folder'),
   copyText: (text: string) => ipcRenderer.invoke('clipboard:write-text', text),

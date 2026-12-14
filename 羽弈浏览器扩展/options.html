@@ -5,83 +5,67 @@
     <title>羽弈 · 网页图片收集 · 设置</title>
     <style>
       :root { color-scheme: dark; }
-      body {
-        margin: 0;
-        padding: 28px;
-        background: #17181b;
-        color: #e8e8ec;
-        font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
-        font-size: 13px;
-      }
-      .card {
-        max-width: 560px;
-        margin: 0 auto;
-        background: #1d1e22;
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        border-radius: 12px;
-        padding: 20px 22px 18px;
-      }
-      h1 { font-size: 15px; margin: 0 0 4px; }
-      .sub { color: #8b8b95; font-size: 12px; margin-bottom: 18px; line-height: 1.7; }
-      label { display: block; font-size: 12px; color: #b9b9c2; margin: 12px 0 6px; }
-      input {
-        width: 100%;
-        box-sizing: border-box;
-        height: 32px;
-        padding: 0 10px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        background: #101114;
-        color: #e8e8ec;
-        font-size: 13px;
-        outline: none;
-      }
-      input:focus { border-color: #38bdf8; }
-      .row { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
-      button {
-        height: 32px;
-        padding: 0 16px;
-        border: none;
-        border-radius: 8px;
-        background: #0284c7;
-        color: #fff;
-        font-size: 13px;
-        cursor: pointer;
-      }
-      button:hover { background: #0ea5e9; }
-      button.ghost { background: #2a2b30; color: #d4d4da; }
-      button.ghost:hover { background: #35363c; }
-      .msg { margin-top: 14px; font-size: 12px; min-height: 18px; }
-      .msg.ok { color: #4ade80; }
-      .msg.err { color: #f87171; }
-      ol { color: #8b8b95; font-size: 12px; line-height: 1.9; padding-left: 18px; margin: 14px 0 0; }
-      code { background: #101114; padding: 1px 5px; border-radius: 4px; color: #7dd3fc; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 64px 24px; min-height: 100vh;
+        background: radial-gradient(ellipse at 50% 0, #20395f, transparent 60%), #0f1726;
+        color: #eef5ff; font: 13px/1.7 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+      .card { max-width: 520px; margin: 0 auto; background: #1a2a42; border: 1px solid #506d95;
+        border-radius: 24px; padding: 30px; box-shadow: 0 20px 70px #060d1c66; }
+      .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+      .brand img { width: 36px; height: 42px; object-fit: contain; }
+      .brand .brand-name { font-size: 10px; letter-spacing: 1px; color: #b5c9e6; margin-top: 2px; }
+      h1 { font-size: 20px; font-weight: 650; line-height: 1.4; margin: 0; color: #eff6ff; }
+      .sub { color: #bdd0e9; font-size: 12px; margin-bottom: 26px; line-height: 1.9; }
+      .sub b { color: #d4e6ff; font-weight: 500; }
+      label { display: block; font-size: 12px; font-weight: 550; color: #ddeaff; margin: 17px 0 7px; }
+      input { width: 100%; height: 42px; padding: 0 13px; border-radius: 10px; border: 1px solid #506d95;
+        background: #111f33; color: #eff6ff; font-size: 13px; outline: none; transition: border-color .15s, background .15s; }
+      input::placeholder { color: #a9bedb; }
+      input:focus { border-color: #a0cbff; background: #1a2a42; }
+      .row { display: flex; gap: 9px; align-items: center; margin-top: 24px; }
+      button { height: 38px; padding: 0 17px; border: 1px solid #90c6ff; border-radius: 10px;
+        background: linear-gradient(#79b6ff, #5599fb); color: #102344; font-size: 12px; font-weight: 550; cursor: pointer;
+        box-shadow: 0 2px 6px #397de240; transition: filter .15s; }
+      button:hover { filter: brightness(1.06); }
+      button:focus-visible { outline: 2px solid #a0cbff; outline-offset: 3px; }
+      button.ghost { background: #1a2a42; color: #c7daf2; border-color: #567196; box-shadow: none; }
+      button.ghost:hover { background: #284366; }
+      .msg { margin-top: 14px; font-size: 11px; min-height: 19px; color: #bfd1ea; }
+      .msg.ok { color: #87e5bb; }
+      .msg.err { color: #ffaaa6; }
+      .guide { margin-top: 20px; padding: 20px; background: #20334e; border: 1px solid #48638a; border-radius: 14px; }
+      .guide b { font-size: 11px; font-weight: 600; color: #d0e2fa; }
+      ol { color: #bfd1ea; font-size: 11px; line-height: 1.95; padding-left: 17px; margin: 9px 0 0; }
+      code { background: #2f486a; padding: 2px 5px; border-radius: 4px; color: #d4e6ff; font-size: 10px; }
+      @media (max-width: 480px) { body { padding: 20px 14px; } .card { padding: 24px 20px; } }
     </style>
   </head>
   <body>
     <div class="card">
-      <h1>羽弈 · 网页图片收集</h1>
+      <div class="brand"><img src="icons/icon128.png" alt="羽弈蓝色火焰"><div><h1>连接你的画布</h1><div class="brand-name">羽弈 · 网页图片收集</div></div></div>
       <div class="sub">
         把这两项填成和羽弈里显示的一致。羽弈菜单：<b>帮助 → 浏览器扩展配对…</b>，点「复制配对码」。
       </div>
 
-      <label>服务地址</label>
+      <label for="server">服务地址</label>
       <input id="server" placeholder="http://127.0.0.1:43110" />
 
-      <label>配对码</label>
+      <label for="token">配对码</label>
       <input id="token" placeholder="例如 3F9A2C71" />
 
       <div class="row">
-        <button id="save">保存并测试</button>
-        <button id="clear" class="ghost">清空</button>
+        <button id="save">保存并连接</button>
+        <button id="clear" class="ghost">重置</button>
       </div>
-      <div class="msg" id="msg"></div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
 
-      <ol>
+      <div class="guide"><b>开始收集前</b><ol>
         <li>羽弈必须开着，扩展才能把图片存进画布。</li>
-        <li>拖图到网页底部的方框，停留一下就能选画布。</li>
+        <li>鼠标悬停在图片上，点击「存入羽弈」，或拖图到网页底部的方框。</li>
+        <li>默认收集页面当前图片；取不到时才尝试截图，有遮挡会提示重试。</li>
+        <li>保存成功后面板自动收起。需要时可在保存前点击「获取高清」；存入后的高清原位替换需要羽弈 1.1.8 或更新版本。</li>
         <li>「新建画布」会建到 <code>文档\羽弈画布</code>。</li>
-      </ol>
+      </ol></div>
     </div>
     <script src="options.js"></script>
   </body>

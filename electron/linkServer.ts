@@ -33,7 +33,7 @@ export interface LinkHost {
   recentBoards: () => LinkRecentItem[];
   addRecent: (filePath: string, content: string) => void;
   /** 目标看板正开在羽弈里时，交给渲染层在这块画布上追加（返回 false 表示不是当前打开的看板） */
-  tryRenderer: (boardPath: string, dataUrl: string, name: string) => Promise<boolean>;
+  tryRenderer: (boardPath: string, dataUrl: string, name: string, nodeId: string, replace: boolean) => Promise<boolean>;
   version: string;
 }
 
@@ -49,6 +49,7 @@ const MAX_BODY = 80 * 1024 * 1024;
 let config: LinkConfig | null = null;
 let server: http.Server | null = null;
 let host: LinkHost | null = null;
+let imageQueue: Promise<void> = Promise.resolve();
 
 function configFile(): string {
   return path.join(app.getPath('userData'), 'link-server.json');
@@ -129,6 +130,7 @@ function makeImageNode(
   dataUrl: string,
   name: string,
   nodes: Record<string, unknown>[],
+  nodeId = uid(),
 ): Record<string, unknown> {
   let naturalW = 800;
   let naturalH = 600;
@@ -148,7 +150,7 @@ function makeImageNode(
   const box = contentBox(nodes);
   const gap = 24;
   return {
-    id: uid(),
+    id: nodeId,
     type: 'image',
     src: dataUrl,
     name: name || '网页图片',
@@ -174,11 +176,24 @@ function sanitizeName(raw: string): string {
 }
 
 /** 存进一个已经存在的 .YUYI 文件（改文件本身，不需要打开它） */
-function appendToBoardFile(filePath: string, dataUrl: string, name: string): void {
+function appendToBoardFile(filePath: string, dataUrl: string, name: string, nodeId: string, replace: boolean): void {
   const content = fs.readFileSync(filePath, 'utf-8');
   const doc = JSON.parse(content) as Record<string, unknown> & { nodes?: unknown };
   const nodes = Array.isArray(doc.nodes) ? (doc.nodes as Record<string, unknown>[]) : [];
-  nodes.push(makeImageNode(dataUrl, name, nodes));
+  if (replace) {
+    const index = nodes.findIndex((n) => n.id === nodeId && n.type === 'image');
+    if (index < 0) throw new Error('原图片已删除，无法替换高清');
+    const old = nodes[index];
+    const size = nativeImage.createFromDataURL(dataUrl).getSize();
+    if (!size.width || !size.height) throw new Error('无法解码高清图片');
+    const oldW = Number(old.naturalW), oldH = Number(old.naturalH);
+    if (!(size.width > oldW && size.height > oldH) || Math.abs(size.width / size.height / (oldW / oldH) - 1) >= 0.02) {
+      throw new Error('高清图片尺寸或比例不符合，保留原图');
+    }
+    nodes[index] = { ...old, src: dataUrl, naturalW: size.width, naturalH: size.height };
+  } else {
+    nodes.push(makeImageNode(dataUrl, name, nodes, nodeId));
+  }
   doc.nodes = nodes;
   const plain = JSON.stringify(doc, null, 2);
   fs.writeFileSync(filePath, plain, 'utf-8');
@@ -186,7 +201,7 @@ function appendToBoardFile(filePath: string, dataUrl: string, name: string): voi
 }
 
 /** 新建一块只含这张图的看板 */
-function createBoardWithImage(rawName: string, dataUrl: string, name: string): { path: string; name: string } {
+function createBoardWithImage(rawName: string, dataUrl: string, name: string, nodeId: string): { path: string; name: string } {
   const dir = boardsDir();
   fs.mkdirSync(dir, { recursive: true });
   const base = sanitizeName(rawName);
@@ -201,7 +216,7 @@ function createBoardWithImage(rawName: string, dataUrl: string, name: string): {
     version: 1,
     name: path.basename(filePath).replace(/\.YUYI$/i, ''),
     viewport: { x: 0, y: 0, scale: 1 },
-    nodes: [makeImageNode(dataUrl, name, [])],
+    nodes: [makeImageNode(dataUrl, name, [], nodeId)],
   };
   const plain = JSON.stringify(doc, null, 2);
   fs.writeFileSync(filePath, plain, 'utf-8');
@@ -330,7 +345,7 @@ function readBody(req: http.IncomingMessage): Promise<string> {
   });
 }
 
-async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function handle(req: http.IncomingMessage, res: http.ServerResponse, body: Promise<string> | null = null): Promise<void> {
   cors(res);
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const route = `${req.method} ${url.pathname}`;
@@ -366,21 +381,25 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
 
   if (route === 'POST /image') {
     try {
-      const payload = JSON.parse(await readBody(req)) as {
+      const payload = JSON.parse(await (body ?? readBody(req))) as {
         boardPath?: unknown;
         newBoardName?: unknown;
         name?: unknown;
         dataUrl?: unknown;
         url?: unknown;
         referer?: unknown;
+        replaceNodeId?: unknown;
       };
+      const replace = typeof payload.replaceNodeId === 'string' && payload.replaceNodeId.length > 0;
+      const nodeId = replace ? String(payload.replaceNodeId) : uid();
+      if (replace && typeof payload.newBoardName === 'string') throw new Error('高清替换需要已有画布');
       const dataUrl = await toDataUrl(payload);
       const imgName = typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : '网页图片';
 
       // 1) 新建画布
       if (typeof payload.newBoardName === 'string') {
-        const created = createBoardWithImage(payload.newBoardName, dataUrl, imgName);
-        send(res, 200, { ok: true, target: created, created: true });
+        const created = createBoardWithImage(payload.newBoardName, dataUrl, imgName, nodeId);
+        send(res, 200, { ok: true, target: created, created: true, nodeId });
         return;
       }
 
@@ -396,12 +415,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       }
 
       // 正开在羽弈里的看板：交给渲染层进内存并保存，避免之后的保存把这张图覆盖掉
-      const handled = await (host?.tryRenderer(boardPath, dataUrl, imgName) ?? Promise.resolve(false));
-      if (!handled) appendToBoardFile(boardPath, dataUrl, imgName);
+      const handled = await (host?.tryRenderer(boardPath, dataUrl, imgName, nodeId, replace) ?? Promise.resolve(false));
+      if (!handled) appendToBoardFile(boardPath, dataUrl, imgName, nodeId, replace);
       send(res, 200, {
         ok: true,
         target: { path: boardPath, name: path.basename(boardPath).replace(/\.(YUYI|yuyi|pureref\.json)$/i, '') },
         created: false,
+        nodeId,
+        replaced: replace,
       });
     } catch (e) {
       send(res, 500, { ok: false, error: (e as Error).message || '保存失败' });
@@ -416,13 +437,18 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
 function listen(port: number, triesLeft: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = http.createServer((req, res) => {
-      void handle(req, res).catch(() => {
+      // 开始接收 body，再排写入队列，避免等候时丢失 HTTP data 事件。
+      const body = req.method === 'POST' && req.url?.split('?')[0] === '/image' ? readBody(req) : null;
+      if (body) void body.catch(() => {});
+      const run = () => handle(req, res, body).catch(() => {
         try {
           send(res, 500, { ok: false, error: '内部错误' });
         } catch {
           /* 响应已经发出去过 */
         }
       });
+      if (body) imageQueue = imageQueue.then(run, run);
+      else void run();
     });
     s.once('error', (err: NodeJS.ErrnoException) => {
       if (err.code === 'EADDRINUSE' && triesLeft > 0) {

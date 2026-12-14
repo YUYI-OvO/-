@@ -94,7 +94,10 @@ interface BoardContextValue {
   zoomTo: (factor: number, cx?: number, cy?: number) => void;
   zoom100: (w?: number, h?: number) => void;
 
+  mattingIds: string[];
+  setMattingIds: (ids: string[]) => void;
   newBoard: () => void;
+  forgetDeletedBoard: (filePath: string) => void;
   openBoard: () => Promise<boolean>;
   openBoardPath: (path: string) => Promise<boolean>;
   saveBoard: () => Promise<boolean>;
@@ -122,6 +125,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [boardName, setBoardName] = useState('未命名看板');
   const [filePath, setFilePath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [mattingIds, setMattingIds] = useState<string[]>([]);
   const [minimal, setMinimal] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [opacity, setOpacityState] = useState(1);
@@ -788,6 +792,19 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const forgetDeletedBoard = useCallback((deletedPath: string) => {
+    const norm = (p: string | null) => (p || '').replace(/\\/g, '/').toLowerCase();
+    if (norm(stateRef.current.filePath) !== norm(deletedPath)) return;
+    const doc = emptyBoard();
+    applyBoardDoc(doc, null);
+    stateRef.current = { ...stateRef.current, nodes: [], viewport: doc.viewport,
+      boardName: doc.name, filePath: null, dirty: false, selection: [] };
+    setCroppingId(null);
+    setEditingTextId(null);
+    lastSnapNodes.current = null;
+    void window.pureRefAPI.clearAutosave();
+  }, [applyBoardDoc]);
+
   const openBoard = useCallback(async () => {
     try {
       const r = await window.pureRefAPI.openBoard();
@@ -879,25 +896,50 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         return;
       }
       try {
-        const img = await loadImageInfo(msg.dataUrl, msg.name);
-        // 直接放在当前视口正中：这样存进来的图立刻就在眼前，而不是跑到内容最右边看不见
-        const vp = stateRef.current.viewport;
-        const size = containerSizeRef.current;
-        const k = Math.min(1, 800 / Math.max(img.naturalW, img.naturalH));
-        const w = img.naturalW * k;
-        const h = img.naturalH * k;
-        const cx = (size.w / 2 - vp.x) / vp.scale - w / 2;
-        const cy = (size.h / 2 - vp.y) / vp.scale - h / 2;
-        addImages([img], { x: Math.round(cx), y: Math.round(cy) });
-        await saveBoard();
-        showToast(`已从浏览器存入：${msg.name || '网页图片'}`);
+        const img = await loadImageInfo(msg.dataUrl, msg.name, true);
+        const state = stateRef.current;
+        // 解码期间用户可能切换看板，不能把图片写到另一块画布。
+        if (normPath(state.filePath) !== normPath(msg.boardPath)) {
+          throw new Error('收集期间画布已切换，请重试');
+        }
+        let next: BoardNode[];
+        if (msg.replace) {
+          const old = state.nodes.find((n) => n.id === msg.nodeId);
+          if (!old || !isImageNode(old)) throw new Error('原图片已删除，无法替换高清');
+          if (!(img.naturalW > old.naturalW && img.naturalH > old.naturalH)
+            || Math.abs(img.naturalW / img.naturalH / (old.naturalW / old.naturalH) - 1) >= 0.02) {
+            throw new Error('未找到更高清且比例一致的图片，保留原图');
+          }
+          next = state.nodes.map((n) => n.id === msg.nodeId
+            ? { ...n, src: img.dataUrl, naturalW: img.naturalW, naturalH: img.naturalH } as BoardNode : n);
+        } else {
+          const k = Math.min(1, 800 / Math.max(img.naturalW, img.naturalH));
+          const w = img.naturalW * k, h = img.naturalH * k;
+          const vp = state.viewport, size = containerSizeRef.current;
+          const node: ImageNodeData = {
+            id: msg.nodeId, type: 'image', src: img.dataUrl, name: msg.name,
+            naturalW: img.naturalW, naturalH: img.naturalH,
+            x: Math.round((size.w / 2 - vp.x) / vp.scale - w / 2),
+            y: Math.round((size.h / 2 - vp.y) / vp.scale - h / 2),
+            w, h, rotation: 0, flipH: false, flipV: false, grayscale: false, locked: false, crop: null, opacity: 1,
+          };
+          next = [...state.nodes, node];
+        }
+        commitNodes(next);
+        stateRef.current = { ...state, nodes: next, dirty: true };
+        // 明确保存 next，避免 React 尚未提交时保存到上一帧的节点。
+        const content = serializeBoard({ app: 'pureref-clone', version: 1,
+          name: state.boardName, viewport: state.viewport, nodes: next });
+        await window.pureRefAPI.saveBoard(msg.boardPath, content);
+        if (stateRef.current.nodes === next && normPath(stateRef.current.filePath) === normPath(msg.boardPath)) setDirty(false);
+        showToast(msg.replace ? '已原位替换高清图片' : `已从浏览器存入：${msg.name || '网页图片'}`);
         window.pureRefAPI.replyLinkImage(msg.id, true);
-      } catch {
-        window.pureRefAPI.replyLinkImage(msg.id, false);
+      } catch (err) {
+        window.pureRefAPI.replyLinkImage(msg.id, false, (err as Error).message || '存图失败');
       }
     });
     return off;
-  }, [addImages, saveBoard, showToast]);
+  }, [commitNodes, showToast]);
 
   const renameBoard = useCallback((name: string) => {
     const n = name.trim();
@@ -1027,7 +1069,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       fitToScreen,
       zoomTo,
       zoom100,
+      mattingIds, setMattingIds,
       newBoard,
+      forgetDeletedBoard,
       openBoard,
       openBoardPath,
       saveBoard,
@@ -1045,7 +1089,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       focusNode, toggleStar, setStarOnly, setSearchOpen,
       starOnly, searchOpen,
       addStroke, clearStrokes, eraseStrokeAt, drawMode, drawColor, drawWidth,
-      zoom100, newBoard, openBoard, openBoardPath, saveBoard, saveBoardAs, renameBoard, exportPng,
+      zoom100, mattingIds, newBoard, forgetDeletedBoard, openBoard, openBoardPath, saveBoard, saveBoardAs, renameBoard, exportPng,
       exportImageNode,
     ],
   );

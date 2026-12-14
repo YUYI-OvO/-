@@ -94,11 +94,11 @@ function canvasToDataUrl(canvas: HTMLCanvasElement, type: string, quality: numbe
   });
 }
 
-export async function loadImageInfo(dataUrl: string, name: string): Promise<LoadedImage> {
+export async function loadImageInfo(dataUrl: string, name: string, preserveOriginal = false): Promise<LoadedImage> {
   const blob = await (await fetch(dataUrl)).blob();
   const bmp = await createImageBitmap(blob);
   const maxSide = Math.max(bmp.width, bmp.height);
-  if (maxSide <= LIMIT) {
+  if (preserveOriginal || maxSide <= LIMIT) {
     // 直接把这次解码出来的位图交给渲染缓存，渲染时就不用再解码一遍
     seedBitmap(dataUrl, bmp);
     return { name, dataUrl, naturalW: bmp.width, naturalH: bmp.height };

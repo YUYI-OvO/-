@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { UpdateState } from '../electron/preload';
 import { BoardProvider, useBoard } from './store';
 import { Home } from './components/Home';
+import { MattingDialog } from './components/MattingDialog';
+import { StartupAnimation } from './components/StartupAnimation';
 import { CanvasView } from './components/CanvasView';
 import { Minimap } from './components/Minimap';
 import { StatusBar, TitleBar, Toolbar } from './components/Toolbar';
 import { AboutDialog, HelpDialog } from './components/HelpDialog';
 import { isImageNode } from './types';
+import { Icon } from './components/Icon';
 import { parseBoard } from './lib/fileformat';
 
 function Shell() {
@@ -16,6 +19,11 @@ function Shell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [home, setHome] = useState(true);
+  const [startupVisible, setStartupVisible] = useState(true);
+  const [startupReady, setStartupReady] = useState(false);
+  const startupTask = useRef<Promise<unknown> | null>(null);
+  const startupVisibleRef = useRef(startupVisible);
+  startupVisibleRef.current = startupVisible;
   // 有未保存修改时点「首页」弹出的保存提醒
   const [leavePrompt, setLeavePrompt] = useState(false);
   // 上次异常退出留下的自动保存快照
@@ -38,13 +46,6 @@ function Shell() {
   useEffect(() => {
     return window.pureRefAPI.onMattingState((msg) => {
       boardRef.current.showToast(msg);
-    });
-  }, []);
-
-  // 启动时检查：正常退出会删掉快照，还能读到就说明上次没正常关
-  useEffect(() => {
-    void window.pureRefAPI.readAutosave().then((snap) => {
-      if (snap) setSnapshot(snap);
     });
   }, []);
 
@@ -127,15 +128,18 @@ function Shell() {
 
   // 双击 .YUYI（或从资源管理器打开）时直接载入对应看板
   useEffect(() => {
-    const open = (filePath: string) => {
-      void boardRef.current.openBoardPath(filePath).then((ok) => {
-        if (ok) setHome(false);
-      });
+    const open = async (filePath: string) => {
+      const ok = await boardRef.current.openBoardPath(filePath);
+      if (ok) setHome(false);
     };
-    void window.pureRefAPI.startupBoard().then((p) => {
-      if (p) open(p);
-    });
-    return window.pureRefAPI.onOpenBoardFile(open);
+    // StrictMode 重跑 effect 时复用任务，避免命令行看板被读取两次。
+    if (!startupTask.current) {
+      startupTask.current = Promise.allSettled([
+        window.pureRefAPI.readAutosave().then((snap) => { if (snap) setSnapshot(snap); }),
+        window.pureRefAPI.startupBoard().then(async (p) => { if (p) await open(p); }),
+      ]).then(() => setStartupReady(true));
+    }
+    return window.pureRefAPI.onOpenBoardFile((filePath) => { void open(filePath); });
   }, []);
 
   // 全局快捷键
@@ -150,7 +154,9 @@ function Shell() {
       );
     };
     const onKey = (e: KeyboardEvent) => {
+      if (startupVisibleRef.current) return;
       const b = boardRef.current;
+      if (b.mattingIds.length) return;
       if (b.editingTextId || isEditable(e.target)) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -201,8 +207,9 @@ function Shell() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-[#1b1b1d]">
+    <div className="flex h-full flex-col overflow-hidden bg-[var(--yy-bg)]">
       <TitleBar onShowHelp={() => setHelpOpen(true)} home={home} />
+      {startupVisible && <StartupAnimation ready={startupReady} onDone={() => setStartupVisible(false)} />}
       {home ? (
         <Home onEnter={() => setHome(false)} />
       ) : (
@@ -219,28 +226,29 @@ function Shell() {
       {/* 极简模式：右上角一个小按钮退出 */}
       {board.minimal && (
         <button
-          className="absolute right-3 top-12 z-50 rounded bg-zinc-800/80 px-2 py-1 text-[12px] text-zinc-300 opacity-40 hover:opacity-100"
+          className="yy-panel absolute right-3 top-[52px] z-50 flex h-8 items-center gap-2 rounded-full px-3 text-[12px] text-[var(--yy-text-2)] opacity-35 transition-opacity hover:opacity-100"
           title="退出极简模式 (Ctrl+M 或 Esc)"
           onClick={() => board.setMinimal(false)}
         >
-          退出极简 (Ctrl+M)
+          退出极简 <span className="yy-kbd">Ctrl+M</span>
         </button>
       )}
 
       {board.toast && (
         <div
           key={board.toast.id}
-          className="pointer-events-none fixed bottom-12 left-1/2 z-[90] -translate-x-1/2 rounded-lg bg-zinc-800 px-3 py-1.5 text-[13px] text-zinc-100 shadow-xl"
+          className="yy-panel yy-rise pointer-events-none fixed bottom-12 left-1/2 z-[90] flex max-w-[80vw] -translate-x-1/2 items-center gap-2.5 rounded-full py-2 pl-3 pr-4 text-[12.5px] text-[var(--yy-text)]"
         >
-          {board.toast.msg}
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]" />
+          <span className="truncate">{board.toast.msg}</span>
         </div>
       )}
 
       {/* 更新下载进度：不打断操作，挂在标题栏下方 */}
       {upd && (
-        <div className="pointer-events-none fixed left-1/2 top-11 z-[95] w-[300px] -translate-x-1/2 rounded-lg border border-zinc-700 bg-zinc-800/95 px-3 py-2 shadow-2xl">
+        <div className="yy-panel yy-rise pointer-events-none fixed left-1/2 top-[52px] z-[95] w-[320px] -translate-x-1/2 px-3.5 py-2.5">
           <div className="flex items-center justify-between text-[12px]">
-            <span className={upd.phase === 'error' ? 'text-amber-400' : 'text-zinc-200'}>
+            <span className={upd.phase === 'error' ? 'text-amber-300' : 'text-[var(--yy-text)]'}>
               {upd.phase === 'start'
                 ? '正在准备更新…'
                 : upd.phase === 'progress'
@@ -249,14 +257,14 @@ function Shell() {
                     ? `v${upd.version || ''} 已下载完成`
                     : '自动更新失败'}
             </span>
-            <span className="text-zinc-400">
+            <span className="tabular-nums text-sky-300">
               {upd.phase === 'progress' ? `${upd.percent}%` : ''}
             </span>
           </div>
-          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-zinc-700">
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--yy-surface-3)]">
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${
-                upd.phase === 'error' ? 'bg-amber-500' : 'bg-sky-500'
+                upd.phase === 'error' ? 'bg-amber-400' : 'bg-gradient-to-r from-sky-500 to-sky-300'
               }`}
               style={{ width: `${upd.phase === 'start' ? 3 : Math.max(3, upd.percent)}%` }}
             />
@@ -264,26 +272,27 @@ function Shell() {
         </div>
       )}
 
+      {board.mattingIds.length > 0 && <MattingDialog />}
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
       {/* 回首页前的保存提醒：不保存就回首页，之后再打开这张看板会读回上一次保存的内容 */}
       {leavePrompt && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60">
-          <div className="w-[420px] max-w-[92vw] rounded-xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl">
-            <h2 className="mb-2 text-base font-medium text-zinc-100">还有修改没有保存</h2>
-            <p className="mb-4 text-[13px] leading-relaxed text-zinc-400">
+        <div className="yy-overlay fixed inset-0 z-[100] flex items-center justify-center">
+          <div className="yy-panel yy-pop w-[420px] max-w-[92vw] p-5">
+            <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-300">
+              <Icon name="save" size={18} />
+            </div>
+            <h2 className="mb-1.5 text-[15px] font-medium text-[var(--yy-text)]">还有修改没有保存</h2>
+            <p className="mb-5 text-[12.5px] leading-relaxed text-[var(--yy-text-2)]">
               看板「{board.boardName}」有未保存的修改。返回首页前要先保存吗？
             </p>
             <div className="flex justify-end gap-2">
-              <button
-                className="rounded bg-zinc-700 px-3 py-1.5 text-[13px] text-zinc-200 hover:bg-zinc-600"
-                onClick={() => setLeavePrompt(false)}
-              >
+              <button className="yy-btn yy-btn-ghost" onClick={() => setLeavePrompt(false)}>
                 取消
               </button>
               <button
-                className="rounded bg-zinc-700 px-3 py-1.5 text-[13px] text-zinc-200 hover:bg-zinc-600"
+                className="yy-btn"
                 onClick={() => {
                   setLeavePrompt(false);
                   setHome(true);
@@ -291,9 +300,7 @@ function Shell() {
               >
                 不保存
               </button>
-              <button
-                className="rounded bg-sky-600 px-3 py-1.5 text-[13px] text-white hover:bg-sky-500"
-                onClick={() => void saveAndGoHome()}
+              <button className="yy-btn yy-btn-primary" onClick={() => void saveAndGoHome()}
               >
                 保存并返回
               </button>
@@ -304,24 +311,21 @@ function Shell() {
 
       {/* 崩溃恢复：上次没正常退出时，把自动保存的快照还原回来 */}
       {snapshot && (
-        <div className="fixed inset-0 z-[105] flex items-center justify-center bg-black/60">
-          <div className="w-[420px] max-w-[92vw] rounded-xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl">
-            <h2 className="mb-2 text-base font-medium text-zinc-100">发现上次未正常关闭的看板</h2>
-            <p className="mb-4 text-[13px] leading-relaxed text-zinc-400">
+        <div className="yy-overlay fixed inset-0 z-[105] flex items-center justify-center">
+          <div className="yy-panel yy-pop w-[420px] max-w-[92vw] p-5">
+            <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--yy-brand-soft)] text-sky-300">
+              <Icon name="restore" size={18} />
+            </div>
+            <h2 className="mb-1.5 text-[15px] font-medium text-[var(--yy-text)]">发现上次未正常关闭的看板</h2>
+            <p className="mb-5 text-[12.5px] leading-relaxed text-[var(--yy-text-2)]">
               羽弈上次没有正常退出，这里保留了一份自动保存的快照（
               {new Date(snapshot.mtime).toLocaleString('zh-CN')}）。要把它恢复到画布上吗？
             </p>
             <div className="flex justify-end gap-2">
-              <button
-                className="rounded bg-zinc-700 px-3 py-1.5 text-[13px] text-zinc-200 hover:bg-zinc-600"
-                onClick={discardSnapshot}
-              >
+              <button className="yy-btn yy-btn-ghost" onClick={discardSnapshot}>
                 丢弃
               </button>
-              <button
-                className="rounded bg-sky-600 px-3 py-1.5 text-[13px] text-white hover:bg-sky-500"
-                onClick={restoreSnapshot}
-              >
+              <button className="yy-btn yy-btn-primary" onClick={restoreSnapshot}>
                 恢复看板
               </button>
             </div>

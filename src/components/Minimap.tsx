@@ -62,7 +62,7 @@ export function Minimap() {
   return (
     <div
       ref={boxRef}
-      className="absolute bottom-3 right-3 z-30 cursor-crosshair overflow-hidden rounded-md border border-zinc-700 bg-zinc-900/85"
+      className="yy-panel absolute bottom-3 right-3 z-30 cursor-crosshair overflow-hidden rounded-xl opacity-80 transition-opacity hover:opacity-100"
       style={{ width: W, height: H }}
       onPointerDown={onPointerDown}
       title="小地图：点击跳转，拖动平移"
@@ -75,7 +75,7 @@ export function Minimap() {
         return (
           <div
             key={n.id}
-            className="absolute rounded-[1px] bg-zinc-500"
+            className="absolute rounded-[1px] bg-[#4a5b74]"
             style={{
               left: p.x,
               top: p.y,
@@ -86,7 +86,7 @@ export function Minimap() {
         );
       })}
       <div
-        className="absolute border border-sky-400 bg-sky-400/10"
+        className="absolute rounded-[3px] border border-sky-400 bg-sky-400/10 shadow-[0_0_0_9999px_rgba(5,9,15,0.25)]"
         style={{
           left: visMini.x,
           top: visMini.y,

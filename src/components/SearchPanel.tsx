@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBoard } from '../store';
 import { isImageNode, isTextNode } from '../types';
+import { Icon } from './Icon';
 
 /**
  * 搜索面板：按图片文件名（文字节点按内容）模糊匹配，回车把视口飞到那张图上。
@@ -38,8 +39,9 @@ export function SearchPanel() {
   };
 
   return (
-    <div className="absolute left-1/2 top-3 z-40 w-[380px] -translate-x-1/2 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900/95 shadow-2xl backdrop-blur">
-      <div className="flex items-center gap-2 px-3 py-2">
+    <div className="yy-panel yy-pop absolute left-1/2 top-3 z-40 w-[420px] -translate-x-1/2 overflow-hidden">
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5">
+        <Icon name="search" size={16} className="text-sky-300" />
         <input
           ref={inputRef}
           value={q}
@@ -59,19 +61,19 @@ export function SearchPanel() {
             }
           }}
           placeholder="搜索图片名字 / 文字内容…"
-          className="w-full bg-transparent text-[13px] text-zinc-100 outline-none placeholder:text-zinc-500"
+          className="w-full bg-transparent text-[13px] text-[var(--yy-text)] outline-none placeholder:text-[var(--yy-text-3)] focus-visible:outline-none"
         />
-        <span className="shrink-0 text-[11px] text-zinc-500">Enter 定位</span>
+        <span className="yy-kbd shrink-0">Enter</span>
       </div>
       {results.length > 0 && (
-        <div className="max-h-64 overflow-y-auto border-t border-zinc-800">
+        <div className="max-h-64 overflow-y-auto border-t border-[var(--yy-border)] p-1">
           {results.map((n, i) => (
             <button
               key={n.id}
               onMouseEnter={() => setIdx(i)}
               onClick={() => go(n.id)}
-              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12px] ${
-                i === idx ? 'bg-zinc-700 text-zinc-100' : 'text-zinc-300 hover:bg-zinc-800'
+              className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] ${
+                i === idx ? 'bg-[var(--yy-brand-soft)] text-white' : 'text-[var(--yy-text-2)]'
               }`}
             >
               <span className="truncate">
@@ -82,7 +84,7 @@ export function SearchPanel() {
                     : ''}
               </span>
               {isImageNode(n) && (
-                <span className="shrink-0 text-[11px] text-zinc-500">
+                <span className="shrink-0 tabular-nums text-[11px] text-[var(--yy-text-3)]">
                   {Math.round(n.naturalW)}×{Math.round(n.naturalH)}
                 </span>
               )}
@@ -91,7 +93,7 @@ export function SearchPanel() {
         </div>
       )}
       {q.trim() && results.length === 0 && (
-        <div className="border-t border-zinc-800 px-3 py-2 text-[12px] text-zinc-500">
+        <div className="border-t border-[var(--yy-border)] px-3.5 py-2.5 text-[12px] text-[var(--yy-text-3)]">
           没有匹配的内容
         </div>
       )}

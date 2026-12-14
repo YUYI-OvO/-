@@ -543,7 +543,7 @@ function ImageNodeViewInner({ node, selected, onContextMenu, onOpenViewer }: Pro
       )}
 
       {node.locked && selected && (
-        <div className="absolute -top-7 left-0 z-10 rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] text-amber-300">
+        <div className="absolute -top-7 left-0 z-10 rounded-md bg-[#141b26]/90 px-1.5 py-0.5 text-[11px] text-amber-300 ring-1 ring-white/10">
           已锁定
         </div>
       )}
@@ -577,13 +577,13 @@ function ImageNodeViewInner({ node, selected, onContextMenu, onOpenViewer }: Pro
           </div>
           <div className="absolute -bottom-9 left-1/2 flex -translate-x-1/2 gap-1 whitespace-nowrap">
             <button
-              className="rounded bg-sky-600 px-2 py-1 text-xs text-white hover:bg-sky-500"
+              className="yy-btn yy-btn-sm yy-btn-primary"
               onClick={confirmCrop}
             >
               确认裁剪 (Enter)
             </button>
             <button
-              className="rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-600"
+              className="yy-btn yy-btn-sm"
               onClick={cancelCrop}
             >
               取消 (Esc)

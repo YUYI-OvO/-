@@ -544,8 +544,8 @@ export function CanvasView() {
       className="relative min-h-0 flex-1 overflow-hidden"
       style={{
         cursor: board.drawMode ? 'crosshair' : spaceDown ? 'grab' : 'default',
-        backgroundColor: '#1b1b1d',
-        backgroundImage: 'radial-gradient(circle, #2e2e31 1px, transparent 1px)',
+        backgroundColor: '#0d1219',
+        backgroundImage: 'radial-gradient(circle, #1f2a39 1.1px, transparent 1.1px)',
         backgroundSize: '24px 24px',
       }}
       onPointerDownCapture={onRootPointerDownCapture}

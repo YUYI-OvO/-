@@ -7,8 +7,9 @@ import http from 'node:http';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { spawn, spawnSync } from 'node:child_process';
-import { disposeMatting, removeBackground, setMattingProgressHandler } from './matting';
+import { cancelMatting, disposeMatting, removeBackground, setMattingProgressHandler } from './matting';
 import { getLinkInfo, startLinkServer } from './linkServer';
+import { allowBoardWrite, assertBoardWritable, boardPathKey, trashRecentBoard, withBoardFileLock } from './archive';
 
 // 启动诊断日志：写到 %APPDATA%\pureref-clone\boot.log。
 // 程序如果在窗口出现前就退出，这个文件能看出卡在哪一步。
@@ -326,7 +327,8 @@ ipcMain.handle('app:check-update', async (_e, manual: boolean) => {
 ipcMain.handle('app:version', () => app.getVersion());
 
 // 在线抠图：渲染进程把图片 data URL 传进来，主进程走抠抠图网页同款接口，回传透明 PNG
-ipcMain.handle('app:remove-bg', async (_e, dataUrl: string) => removeBackground(dataUrl));
+ipcMain.handle('app:remove-bg', async (_e, dataUrl: string, id: string) => removeBackground(dataUrl, id));
+ipcMain.handle('app:cancel-bg', (_e, id: string) => cancelMatting(id));
 
 // ---------- 看板文件读写 ----------
 // .YUYI 里主要是 base64 的图片，体积很大。写盘时先 gzip 一遍，
@@ -344,18 +346,18 @@ async function readBoardFile(filePath: string): Promise<string> {
   return buf.toString('utf8');
 }
 
-async function writeBoardFile(filePath: string, content: string): Promise<void> {
-  const plain = Buffer.from(content, 'utf8');
-  try {
-    const gz = await gzipAsync(plain, { level: 6 });
-    if (gz.length + BOARD_MAGIC.length < plain.length) {
-      await fs.promises.writeFile(filePath, Buffer.concat([BOARD_MAGIC, gz]));
-      return;
-    }
-  } catch {
-    /* 压缩失败就退回纯文本 */
-  }
-  await fs.promises.writeFile(filePath, plain);
+async function writeBoardFile(filePath: string, content: string, explicitSaveAs = false): Promise<void> {
+  await withBoardFileLock(filePath, async () => {
+    if (!explicitSaveAs) assertBoardWritable(filePath);
+    const plain = Buffer.from(content, 'utf8');
+    let bytes = plain;
+    try {
+      const gz = await gzipAsync(plain, { level: 6 });
+      if (gz.length + BOARD_MAGIC.length < plain.length) bytes = Buffer.concat([BOARD_MAGIC, gz]);
+    } catch { /* 压缩失败时仍可保存纯文本 */ }
+    await fs.promises.writeFile(filePath, bytes);
+    if (explicitSaveAs) allowBoardWrite(filePath);
+  });
 }
 
 interface RecentItem {
@@ -481,7 +483,8 @@ async function createWindow(): Promise<void> {
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     // 风格：无边框极简窗口，标题栏由渲染进程自己画
     frame: false,
-    backgroundColor: '#1b1b1d',
+    show: false,
+    backgroundColor: '#0d1219',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -491,6 +494,7 @@ async function createWindow(): Promise<void> {
     },
   });
 
+  mainWindow.once('ready-to-show', () => mainWindow?.show());
   bootLog('window constructed');
 
   if (isDev) {
@@ -731,29 +735,31 @@ ipcMain.handle('clipboard:write-text', (_e, text: string) => {
 // 本地服务要往「正开着的看板」里追加图片时，先问渲染层这块看板是不是它当前打开的，
 // 是就由渲染层加进内存并保存（否则改文件会被之后的保存覆盖）
 let linkReqSeq = 0;
-const linkPending = new Map<string, (handled: boolean) => void>();
+const linkPending = new Map<string, (handled: boolean, error?: string) => void>();
 
-ipcMain.on('link:image-reply', (_e, id: string, handled: boolean) => {
+ipcMain.on('link:image-reply', (event, id: string, handled: boolean, error?: string) => {
+  if (event.sender !== mainWindow?.webContents) return;
   const done = linkPending.get(id);
   if (!done) return;
   linkPending.delete(id);
-  done(!!handled);
+  done(!!handled, error);
 });
 
-function tryRendererAddImage(boardPath: string, dataUrl: string, name: string): Promise<boolean> {
+function tryRendererAddImage(boardPath: string, dataUrl: string, name: string, nodeId: string, replace: boolean): Promise<boolean> {
   const win = mainWindow;
   if (!win || win.isDestroyed()) return Promise.resolve(false);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const id = `lr${(linkReqSeq += 1)}`;
     const timer = setTimeout(() => {
       linkPending.delete(id);
-      resolve(false);
-    }, 6000);
-    linkPending.set(id, (handled) => {
+      reject(new Error('画布响应超时，请确认是否已存入后再重试'));
+    }, 20000);
+    linkPending.set(id, (handled, error) => {
       clearTimeout(timer);
-      resolve(handled);
+      if (error) reject(new Error(error));
+      else resolve(handled);
     });
-    win.webContents.send('link:image', { id, boardPath, dataUrl, name });
+    win.webContents.send('link:image', { id, boardPath, dataUrl, name, nodeId, replace });
   });
 }
 
@@ -844,7 +850,7 @@ ipcMain.handle('dialog:save-board-as', async (_e, content: string, defaultName?:
     filters: [{ name: 'YUYI 看板（.YUYI）', extensions: ['YUYI', 'yuyi'] }],
   });
   if (r.canceled || !r.filePath) return null;
-  await writeBoardFile(r.filePath, content);
+  await writeBoardFile(r.filePath, content, true);
   addRecent(r.filePath, content);
   return r.filePath;
 });
@@ -901,6 +907,7 @@ ipcMain.handle('recent:list', async () => {
 ipcMain.handle('recent:open', async (_e, filePath: string) => {
   try {
     const content = await readBoardFile(filePath);
+    allowBoardWrite(filePath);
     addRecent(filePath, content);
     return { path: filePath, content };
   } catch {
@@ -911,6 +918,26 @@ ipcMain.handle('recent:open', async (_e, filePath: string) => {
 ipcMain.handle('recent:clear', async () => {
   saveRecent([]);
   return true;
+});
+
+// 删除存档文件与清空最近列表是两个独立操作。
+ipcMain.handle('recent:delete', async (event, filePath: unknown) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { ok: false, error: '无法确认当前窗口' };
+  return trashRecentBoard(filePath, {
+    list: loadRecent,
+    remove: (target) => saveRecent(loadRecent().filter((it) => boardPathKey(it.path) !== boardPathKey(target))),
+    confirm: async (item) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      const r = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '删除存档',
+        message: `将“${item.name || '未命名画布'}”移到回收站？`,
+        detail: `这会删除对应的画布文件，并从最近列表移除。可以在系统回收站恢复。\n如该画布还有未保存的修改，也将一并丢弃。\n\n${item.path}`,
+        buttons: ['取消', '移到回收站'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      return r.response === 1;
+    },
+    trash: (target) => shell.trashItem(target),
+  });
 });
 
 // 启动时由命令行传入的看板文件（双击 .YUYI 打开）：只交付一次

@@ -23,58 +23,18 @@ function Item({
 }) {
   return (
     <button
-      className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
+      className="mx-1 flex w-[calc(100%-8px)] items-center justify-between rounded-md px-2.5 py-[5px] text-left text-[12.5px] text-[var(--yy-text)] transition-colors hover:bg-[var(--yy-brand-soft)] hover:text-white disabled:opacity-40"
       disabled={disabled}
       onClick={onClick}
     >
       <span>{label}</span>
-      {shortcut && <span className="ml-6 text-[11px] text-zinc-500">{shortcut}</span>}
+      {shortcut && <span className="ml-6 text-[11px] text-[var(--yy-text-3)]">{shortcut}</span>}
     </button>
   );
 }
 
 function Sep() {
-  return <div className="my-1 h-px bg-zinc-700" />;
-}
-
-/** 把抠图结果（通常是 webp）转成 PNG data URL；太大或失败就保留原图 */
-function toPngDataUrl(src: string): Promise<string> {
-  if (src.startsWith('data:image/png')) return Promise.resolve(src);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      // 超大图转 PNG 会长时间卡住界面，也会让看板文件暴涨，直接保留 webp
-      if (img.naturalWidth * img.naturalHeight > 24_000_000) {
-        resolve(src);
-        return;
-      }
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth;
-        canvas.height = img.naturalHeight;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(src);
-          return;
-        }
-        ctx.drawImage(img, 0, 0);
-        canvas.toBlob((blob) => {
-          if (!blob) {
-            resolve(src);
-            return;
-          }
-          const rd = new FileReader();
-          rd.onload = () => resolve(typeof rd.result === 'string' ? rd.result : src);
-          rd.onerror = () => resolve(src);
-          rd.readAsDataURL(blob);
-        }, 'image/png');
-      } catch {
-        resolve(src);
-      }
-    };
-    img.onerror = () => resolve(src);
-    img.src = src;
-  });
+  return <div className="mx-2.5 my-1 h-px bg-[var(--yy-border-2)]" />;
 }
 
 export function ContextMenu({ x, y, nodeId, onClose }: Props) {
@@ -115,32 +75,7 @@ export function ContextMenu({ x, y, nodeId, onClose }: Props) {
     board.updateNodes(imageIds.map((id) => ({ id, patch: { opacity: v } })));
   };
 
-  // 在线抠图：依次把选中的图片上传到抠抠图，成功后原地替换图片内容
-  const removeBackground = async () => {
-    const targets = board.nodes.filter((n) => ids.includes(n.id) && isImageNode(n));
-    if (!targets.length) return;
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[i];
-      if (!isImageNode(target)) continue;
-      board.showToast(
-        targets.length > 1 ? `正在抠图（${i + 1}/${targets.length}）…` : '正在抠图，请稍候…',
-      );
-      const res = await window.pureRefAPI.removeBackground(target.src);
-      if (!res.ok || !res.dataUrl) {
-        board.showToast(`抠图失败：${res.error ?? '未知错误'}`);
-        return;
-      }
-      // 抠抠图返回的是透明 webp；统一转成 PNG，保证画布、导出和拖到外部软件都认
-      let src = res.dataUrl;
-      try {
-        src = await toPngDataUrl(res.dataUrl);
-      } catch {
-        /* 转 PNG 失败就直接用原 data URL，至少能显示 */
-      }
-      board.updateNode(target.id, { src });
-    }
-    board.showToast(targets.length > 1 ? `已完成 ${targets.length} 张抠图` : '抠图完成');
-  };
+  const removeBackground = () => board.setMattingIds(imageIds.length ? imageIds : nodeId ? [nodeId] : []);
 
   const left = Math.min(x, window.innerWidth - 240);
   const top = Math.min(y, window.innerHeight - 420);
@@ -159,8 +94,8 @@ export function ContextMenu({ x, y, nodeId, onClose }: Props) {
   return (
     <div
       ref={ref}
-      className="fixed z-50 w-56 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-800/95 py-1 shadow-2xl backdrop-blur"
-      style={{ left: pos.left, top: pos.top }}
+      className="yy-panel yy-pop fixed z-50 w-56 overflow-y-auto py-1"
+      style={{ left: pos.left, top: pos.top, maxHeight: 'calc(100vh - 16px)' }}
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -203,7 +138,7 @@ export function ContextMenu({ x, y, nodeId, onClose }: Props) {
                   void board.exportImageNode(node.id);
                 })}
               />
-              <Item label="AI 抠图（抠抠图在线）" onClick={act(removeBackground)} />
+              <Item label="AI 抠图与修整…" onClick={act(removeBackground)} />
               <Item
                 label="顺时针旋转 90°"
                 shortcut="R"

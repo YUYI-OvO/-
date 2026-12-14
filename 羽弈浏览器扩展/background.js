@@ -1,7 +1,7 @@
 /**
  * 羽弈扩展的后台：所有跟羽弈本机服务（127.0.0.1）的通信都放在这里，
  * 因为扩展的后台有 host_permissions，不受网页的 CORS 限制，
- * 能直接把图片字节取下来（登录态图库、防盗链站点都能拿）。
+ * 可以读取跨域图片；登录或防盗链限制仍可能导致请求失败。
  */
 
 const DEFAULT_SERVER = 'http://127.0.0.1:43110';
@@ -62,14 +62,33 @@ function bytesToDataUrl(buf, mime) {
  * 只试一个地址会出现「有的图能存、有的存不了」：搜索结果页给的第一个地址
  * 常常是图片所在的网页而不是图片本身。
  */
-async function grabFirstImage(urls, referer) {
+async function grabFirstImage(urls, referer, quality = 'quick', minimum = null) {
   const list = (Array.isArray(urls) ? urls : [urls]).filter(Boolean).slice(0, 6);
   if (list.length === 0) return { ok: false, error: '没拿到图片地址' };
   let lastError = '';
   let sawPage = false;
+  const deadline = Date.now() + (quality === 'hd' ? 10000 : 2500);
   for (const u of list) {
-    const r = await grabImage(u, referer);
-    if (r.ok && r.dataUrl) return r;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    const r = await grabImage(u, referer, remaining);
+    if (r.ok && r.dataUrl) {
+      if (quality === 'hd' && minimum?.width > 0 && minimum?.height > 0) {
+        let bitmap;
+        try {
+          const [meta, body] = r.dataUrl.split(',');
+          const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+          bitmap = await createImageBitmap(new Blob([bytes], { type: meta.slice(5).split(';')[0] }));
+          if (!(bitmap.width > minimum.width && bitmap.height > minimum.height)
+            || Math.abs(bitmap.width / bitmap.height / (minimum.width / minimum.height) - 1) >= 0.02) {
+            lastError = '没有找到尺寸更大且比例一致的高清图片';
+            continue;
+          }
+        } catch { lastError = '高清图片无法解码'; continue; }
+        finally { bitmap?.close(); }
+      }
+      return r;
+    }
     if (r.notImage) sawPage = true;
     lastError = r.error || lastError;
   }
@@ -102,20 +121,35 @@ function sniffImageMime(buf) {
 }
 
 /** 在后台把图片下载成 data URL：比起只给羽弈一个 URL，这样更不容易被防盗链挡 */
-async function grabImage(url, referer) {
+async function grabImage(url, referer, timeout = 2500) {
   if (!/^https?:\/\//i.test(url) && !/^data:image\//i.test(url)) {
     return { ok: false, error: '这张图不是普通网址，取不到原图' };
   }
   if (/^data:image\//i.test(url)) return { ok: true, dataUrl: url };
-  // 慢 CDN / 被墙的地址不能一直挂着：12 秒就拿网址让羽弈自己下
+  // 候选地址共享等待预算，快速收集不会逐张等待 12 秒。
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), 12000);
+  const timer = setTimeout(() => ac.abort(), timeout);
   try {
     // 注意：不能在这里塞 referrer，浏览器只允许同源 referrer，跨域会直接抛错，
     // 结果就是「有的图能存、有的报不是图片」。来源页统一交给羽弈那边下载时带上。
     const res = await fetch(url, { credentials: 'include', signal: ac.signal });
     if (!res.ok) return { ok: false, error: `取图失败（HTTP ${res.status}）` };
-    const buf = await res.arrayBuffer();
+    const maxBytes = 40 * 1024 * 1024;
+    if (Number(res.headers.get('content-length')) > maxBytes) throw new Error('图片超过 40MB');
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > maxBytes) { await reader.cancel(); throw new Error('图片超过 40MB'); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    const buf = bytes.buffer;
     if (buf.byteLength === 0) return { ok: false, error: '取到的图是空的' };
     const sniffed = sniffImageMime(buf);
     if (!sniffed) {
@@ -134,6 +168,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     if (!msg || !msg.type) {
       sendResponse({ ok: false, error: '无效请求' });
+      return;
+    }
+    if (msg.type === 'open-options') {
+      await chrome.runtime.openOptionsPage();
+      sendResponse({ ok: true });
       return;
     }
     if (msg.type === 'config') {
@@ -164,13 +203,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     if (msg.type === 'grab') {
       const ref = (sender && sender.tab && sender.tab.url) || msg.referer || '';
-      sendResponse(await grabFirstImage(msg.urls || msg.url, ref));
+      sendResponse(await grabFirstImage(msg.urls || msg.url, ref, msg.quality, msg.minimum));
       return;
     }
     // 截图兜底：原图取不到时，把当前可见画面拍下来，由内容脚本裁到图片区域
     if (msg.type === 'capture') {
       try {
         const winId = sender && sender.tab ? sender.tab.windowId : undefined;
+        const active = await chrome.tabs.query({ active: true, windowId: winId });
+        if (!sender.tab || active[0]?.id !== sender.tab.id) throw new Error('请回到原图片标签页再收集');
         const dataUrl = await chrome.tabs.captureVisibleTab(winId, { format: 'png' });
         sendResponse({ ok: !!dataUrl, dataUrl });
       } catch (e) {
@@ -186,6 +227,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         dataUrl: msg.dataUrl || undefined,
         url: msg.url || undefined,
         referer: msg.referer || undefined,
+        replaceNodeId: msg.replaceNodeId || undefined,
       };
       sendResponse(
         await call('/image', {
@@ -197,7 +239,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
     sendResponse({ ok: false, error: '未知请求' });
-  })();
+  })().catch((error) => sendResponse({ ok: false, error: error.message || '扩展请求失败' }));
   // 异步回包
   return true;
 });

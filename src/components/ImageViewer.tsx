@@ -143,18 +143,18 @@ export function ImageViewer({ node, onClose }: Props) {
     <div
       ref={overlayRef}
       data-yuyi-viewer="1"
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80"
+      className="yy-overlay fixed inset-0 z-[80] flex items-center justify-center"
       onPointerDown={(e) => {
         e.stopPropagation();
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] max-w-[94vw] flex-col overflow-hidden rounded-lg border border-zinc-700 bg-[#161618] shadow-2xl">
+      <div className="yy-panel yy-pop flex max-h-[90vh] max-w-[94vw] flex-col overflow-hidden">
         {/* 标题栏：文件名 + 关闭 */}
-        <div className="flex shrink-0 items-center justify-between gap-6 border-b border-zinc-700/80 px-3 py-1.5">
-          <span className="truncate text-[12px] text-zinc-300">{node.name}</span>
+        <div className="flex shrink-0 items-center justify-between gap-6 border-b border-[var(--yy-border)] px-3.5 py-2">
+          <span className="truncate text-[12px] text-[var(--yy-text-2)]">{node.name}</span>
           <button
-            className="shrink-0 rounded px-1.5 text-lg leading-none text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100"
+            className="shrink-0 rounded-md px-1.5 text-lg leading-none text-[var(--yy-text-3)] hover:bg-[var(--yy-surface-2)] hover:text-white"
             title="关闭 (Esc)"
             onClick={onClose}
           >
@@ -168,16 +168,16 @@ export function ImageViewer({ node, onClose }: Props) {
         </div>
 
         {/* 操作栏 */}
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-zinc-700/80 px-3 py-2">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--yy-border)] px-3.5 py-2.5">
           <button
-            className="rounded bg-sky-600 px-3 py-1 text-[12px] text-white hover:bg-sky-500"
+            className="yy-btn yy-btn-primary"
             onClick={() => void copyImage()}
             title="复制图片到剪贴板 (Ctrl+C)"
           >
             复制图片
           </button>
           <button
-            className="rounded bg-zinc-700 px-3 py-1 text-[12px] text-zinc-200 hover:bg-zinc-600"
+            className="yy-btn"
             onClick={onClose}
           >
             关闭
